@@ -119,7 +119,7 @@
   <p class="note" style="margin-top:14px">
     KV bytes per token = 2 (K and V) &times; 40 layers &times; 5120 hidden &times; 2 bytes (fp16) = 819,200 bytes, about 800 KiB. "GiB" means 2<sup>30</sup> bytes.
     One cycle is one decode step of the whole batch, not a unit of time: a cycle with more requests does more work. Prefill of a newly admitted request takes the cycle in which it is admitted. Requests are served first-come-first-served and a request that does not fit blocks the ones behind it.
-    Paged mode: blocks are allocated on demand; when none is free, the most recently arrived running request is swapped to CPU memory as a whole (all-or-nothing) and returns, oldest first, when free blocks cover its blocks plus one spare block per running request (that spare-block rule is this simulator's own addition, to avoid swapping a request in and straight out again).
+    Paged mode: blocks are allocated on demand; when none is free, the most recently arrived running request is swapped to CPU memory as a whole (all-or-nothing) and returns, oldest first, when free blocks cover its blocks plus one spare block per running request (that spare-block rule is this simulator's own addition, to avoid swapping a request in and straight out again). As in the paper, no new request is admitted until every preempted request has finished.
     Contiguous mode: each request gets one slab of the maximum length, so the number of slabs that fit is the memory divided by the slab size, and nothing is swapped.
     This is a teaching model, not vLLM: no prefix caching, no recomputation, no copy-on-write, no real timings.
   </p>
@@ -153,7 +153,7 @@ function reset(newSeed){
   S.n=Math.floor(p.mem*GIB/(S.B*TOK));S.gpu=Array(S.n).fill(null);
   S.eff=Math.max(p.maxLen,...S.reqs.map(r=>r.P+r.G));
   S.slabs=Math.floor(Math.floor(p.mem*GIB/TOK)/S.eff);S.used=0;
-  S.cyc=0;S.log=[];S.hist=[];S.flopsTot=0;S.lastFlops=0;S.swaps=0;S.swapBytes=0;S.wsum=0;S.wcnt=0;S.wnow=null;S.written=new Set();S.gset=new Set();S.done=false;
+  S.cyc=0;S.log=[];S.hist=[];S.flopsTot=0;S.lastFlops=0;S.swaps=0;S.swapBytes=0;S.wsum=0;S.wcnt=0;S.wnow=null;S.written=new Set();S.gset=new Set();S.done=false;S.holdKey=null;
   const sizes=S.reqs.map(r=>`${r.name} ${r.P}+${r.G}`).join(', ');
   if(S.mode==='paged')log(`Pool: ${p.mem} GiB = ${S.n} blocks of ${S.B} tokens (${S.n*S.B} slots). ${p.N} requests: ${sizes}.`);
   else{
@@ -164,7 +164,7 @@ function reset(newSeed){
 }
 
 /* ----- paged engine ----- */
-function swapOut(r){const k=r.table.length;r.table.forEach(i=>S.gpu[i]=null);r.sb=k;r.table=[];r.status='swapped';r.swaps++;S.swaps++;S.swapBytes+=k*S.B*TOK;log(`Swap out ${r.name} (latest arrival among running): all ${k} blocks GPU -> CPU.`,'swap')}
+function swapOut(r){const k=r.table.length;r.table.forEach(i=>S.gpu[i]=null);r.sb=k;r.table=[];r.status='swapped';r.preempted=true;r.swaps++;S.swaps++;S.swapBytes+=k*S.B*TOK;log(`Swap out ${r.name} (latest arrival among running): all ${k} blocks GPU -> CPU.`,'swap')}
 function swapIn(r){const ids=[];for(let i=0;i<r.sb;i++){const x=freeIdx();S.gpu[x]=r.id;ids.push(x)}r.table=ids;S.swapBytes+=r.sb*S.B*TOK;r.status='run';log(`Swap in ${r.name}: ${r.sb} blocks CPU -> GPU (now P${ids.join(',P')}).`,'swap');r.sb=0}
 function fail(r,why){r.table.forEach(i=>S.gpu[i]=null);r.table=[];r.status='failed';r.doneAt=S.cyc;r.note=why;log(`${r.name} aborted: ${why}`,'swap')}
 function genPaged(r){
@@ -191,7 +191,13 @@ function cyclePaged(){
     else{if(!S.reqs.some(x=>x.status==='run')){fail(r,`needs ${r.sb} free blocks but the pool has ${S.n}`);continue}break}
   }
   const adm=new Set();
-  if(!S.reqs.some(x=>x.status==='swapped')){
+  // as in the paper: no new request is accepted until every preempted request has finished
+  const holdUp=S.reqs.filter(x=>x.preempted&&x.status!=='done'&&x.status!=='failed');
+  if(holdUp.length){
+    const key=holdUp.map(x=>x.name).join(', ');
+    if(S.holdKey!==key&&S.reqs.some(x=>x.status==='waiting')){S.holdKey=key;log(`Waiting requests are held: no new request is admitted until the preempted request(s) ${key} finish (the paper's rule).`)}
+  }else{
+    S.holdKey=null;
     for(const r of S.reqs.filter(x=>x.status==='waiting')){
       const need=Math.ceil(r.P/S.B);
       if(need>S.n){fail(r,`prompt needs ${need} blocks but the pool has ${S.n}`);continue}

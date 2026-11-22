@@ -86,7 +86,8 @@ const speedRun = async (v, ms) => {
 const slow = await speedRun(2, 1500), fast = await speedRun(60, 1500);
 assert.ok(fast > slow + 10, `fast ${fast} vs slow ${slow}`); ok(`speed control: ${slow} cycles at 2/s vs ${fast} at 60/s in 1.5 s`);
 
-// screenshots
+// screenshots: reload so the request sizes come from the fixed default seed and the numbers in the article match
+await page.goto(pathToFileURL(path.join(here, 'index.html')).href);
 const stepUntil = async (re) => { for (let i = 0; i < 400 && !re.test(await txt('#log')); i++) await page.click('#step'); assert.match(await txt('#log'), re); };
 await pick('mode', 'paged'); await page.click('button[data-mem="0.3"]');
 await stepUntil(/Swap out/); for (let i = 0; i < 6; i++) await page.click('#step');
