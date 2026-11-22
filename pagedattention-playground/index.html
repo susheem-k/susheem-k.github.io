@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PagedAttention scheduler playground</title>
+<style>
+  body{margin:0;background:radial-gradient(1200px 500px at 15% -10%,#123033 0%,#0a1314 60%) fixed,#0a1314;color:#e8f1ef;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:14px;line-height:1.5}
+  .wrap{max-width:1000px;margin:0 auto;padding:24px 16px}
+  h1{font-size:30px;font-weight:600;margin:0 0 6px;letter-spacing:-.5px;background:linear-gradient(90deg,#2dd4bf,#ff9b80);-webkit-background-clip:text;background-clip:text;color:transparent;display:inline-block}
+  h2{font-size:15px;font-weight:500;margin:16px 0 6px}
+  .sub{color:#9db8b4;font-size:13px;margin:0 0 12px;max-width:820px}
+  .chip{display:inline-block;background:#16282a;border:1px solid #1f3a3b;border-radius:20px;padding:2px 10px;font-size:12px;color:#9db8b4;margin:0 6px 6px 0}
+  .card{background:linear-gradient(180deg,#112123 0%,#0d1819 100%);border:1px solid #1f3a3b;box-shadow:0 8px 30px rgba(0,0,0,.35);border-radius:16px;padding:18px;margin-top:10px}
+  .card label{font-size:12px;color:#9db8b4;display:block;margin-bottom:4px}
+  .card input[type=number],.card select{background:#1a2d2e;color:#e8f1ef;border:1px solid #3b5a58;border-radius:8px;height:34px;padding:0 8px;width:100%;font-size:14px;box-sizing:border-box}
+  .card input:disabled,.card select:disabled{opacity:.45}
+  .card input[type=range]{width:100%;accent-color:#2dd4bf}
+  .card button{background:#1a2d2e;color:#e8f1ef;border:1px solid #3b5a58;border-radius:8px;height:34px;padding:0 12px;font-size:13px;cursor:pointer}
+  .card button:hover{background:#244042}
+  .card button.primary{background:linear-gradient(90deg,#14b8a6,#2dd4bf);color:#04201d;border-color:transparent;font-weight:600}
+  .card button.sm{height:26px;padding:0 8px;font-size:12px}
+  .row{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-bottom:10px}
+  .m{background:#16282a;border-radius:10px;padding:10px 12px;border:1px solid #1f3a3b}
+  .m span{display:block;font-size:12px;color:#9db8b4}
+  .m b{font-size:20px;font-weight:500}
+  .m.hero b{color:#ff7a59}.m.good b{color:#4ade80}
+  .insight{background:#16282a;border-left:3px solid #2dd4bf;border-radius:6px;padding:8px 12px;font-size:13px;margin:8px 0}
+  .note{font-size:12px;color:#9db8b4}
+  .two{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:14px;align-items:start}
+  @media(max-width:800px){.two{grid-template-columns:1fr}}
+  .side{max-height:700px;overflow:auto;position:sticky;top:8px}
+  .rq{background:#16282a;border-radius:8px;padding:8px 10px;margin-bottom:6px;font-size:12px;border:1px solid #1f3a3b}
+  .rq b{font-weight:500}
+  .st{display:inline-block;border-radius:10px;padding:0 7px;font-size:11px;margin-left:4px;background:#244042}
+  .st.run{background:#0f5a4f}.st.swapped{background:#7a3d2b}.st.done{background:#2b3d5a}.st.failed{background:#7a2b2b}
+  .ent{background:#0f1b1c;border-radius:4px;padding:1px 6px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11px}
+  .pool{display:grid;grid-template-columns:repeat(auto-fill,minmax(30px,1fr));gap:3px;margin:6px 0;max-height:280px;overflow:auto}
+  .pb{height:28px;border-radius:5px;border:1px dashed #2a4a49;font-size:9px;display:flex;align-items:center;justify-content:center;color:#9db8b4;box-sizing:border-box}
+  .pb.on{border:1px solid transparent;color:#e8f1ef;font-weight:600}
+  .pb.wr{animation:flash .5s ease-out}
+  @keyframes flash{from{box-shadow:0 0 0 3px #fff}to{box-shadow:0 0 0 0 rgba(255,255,255,0)}}
+  .rings{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:8px 0 12px}
+  .ring{display:flex;align-items:center;gap:10px;background:#16282a;border:1px solid #1f3a3b;border-radius:12px;padding:8px 14px 8px 8px}
+  .ring svg{width:70px;height:70px}
+  .ring b{display:block;font-size:22px;font-weight:600}
+  .ring span{font-size:12px;color:#9db8b4}
+  .tl{width:100%;background:#0a1314;border-radius:10px;border:1px solid #1f3a3b}
+  .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:#9db8b4;margin:4px 0 8px}
+  .legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:5px;vertical-align:-2px}
+  .slab{margin:6px 0;font-size:12px}
+  .slab .sb{display:flex;height:20px;border-radius:5px;overflow:hidden;background:#16282a;border:1px solid #1f3a3b}
+  .slab .su{background:#2dd4bf}
+  .slab .sw{background:repeating-linear-gradient(45deg,#ff7a59,#ff7a59 6px,#e5654a 6px,#e5654a 12px);flex:1}
+  .log{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;background:#0a1314;border-radius:8px;padding:8px 10px;min-height:60px;max-height:240px;overflow:auto}
+  .log div{padding:1px 0}.log .swap{color:#ff9b80}
+  .dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>PagedAttention scheduler playground</h1>
+  <p class="sub">Several requests share one fixed block of GPU memory for their KV cache. Serve them first-come-first-served and watch what the allocator does. Switch the mode between <b>paged</b> blocks (allocate on demand, swap the latest request to CPU when full) and <b>contiguous</b> reservation (one slab of the maximum length per request). Everything runs in this page; no network calls.</p>
+  <div><span class="chip">OPT-13B shape</span><span class="chip">40 layers</span><span class="chip">hidden 5120</span><span class="chip">fp16</span><span class="chip">800 KiB of KV per token</span><span class="chip">offline, one file</span></div>
+
+  <div class="card" id="ctl">
+    <div class="row">
+      <div><label for="mode">Mode</label><select id="mode"><option value="paged">Paged (FCFS + swap)</option><option value="contig">Contiguous reservation (FCFS)</option></select></div>
+      <div><label for="n">Requests (4 to 8)</label><input id="n" type="number" min="4" max="8" value="8"></div>
+      <div><label for="p">Prompt tokens (mean)</label><input id="p" type="number" min="1" value="100"></div>
+      <div><label for="g">Tokens generated (mean)</label><input id="g" type="number" min="1" value="50"></div>
+      <div><label for="v">Variance (+/- %)</label><input id="v" type="number" min="0" max="90" value="30"></div>
+    </div>
+    <div class="row">
+      <div><label for="mem">Reserved KV memory, fixed (GiB)</label><input id="mem" type="number" min="0.1" max="8" step="0.05" value="0.5"></div>
+      <div><label for="bs">Block size, tokens (paged)</label><select id="bs"><option value="4">4</option><option value="16" selected>16</option><option value="64">64</option></select></div>
+      <div><label for="max">Max length per request (contiguous)</label><input id="max" type="number" min="2" value="2048"></div>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;align-items:center">
+      <button id="start" class="primary">Start</button>
+      <button id="step">Step one cycle</button>
+      <button id="end">Run to end</button>
+      <button id="reset">Reset</button>
+      <button id="seed">New random requests</button>
+      <span class="note">Memory presets:</span>
+      <button class="sm" data-mem="0.3">0.3 GiB</button><button class="sm" data-mem="0.5">0.5 GiB</button><button class="sm" data-mem="2">2 GiB</button>
+    </div>
+    <div class="insight" id="banner" style="display:none;border-left-color:#ff7a59;margin:0 0 10px"></div>
+    <div><label for="speed" style="font-size:12px;color:#9db8b4">Demo speed: <b id="speed-v"></b></label><input id="speed" type="range" min="1" max="60" step="1" value="6" style="width:100%;accent-color:#2dd4bf"></div>
+  </div>
+
+  <div class="card">
+    <div class="two">
+      <div>
+        <h2 id="mode-title" style="margin-top:0"></h2>
+        <div class="rings" id="rings"></div>
+        <h2>Scheduling timeline (one row per request, one column per cycle)</h2>
+        <div class="legend"><span><i style="background:#2a3f40"></i>waiting</span><span><i style="background:#fbbf24"></i>prefill</span><span><i style="background:#2dd4bf"></i>decoding (request colour)</span><span><i style="background:repeating-linear-gradient(45deg,#ff7a59,#ff7a59 3px,#a8472f 3px,#a8472f 6px)"></i>swapped to CPU</span><span><i style="background:#7a2b2b"></i>aborted</span></div>
+        <svg id="tl" class="tl" viewBox="0 0 680 120" role="img" aria-label="Per-request scheduling timeline"></svg>
+        <div class="row" id="metrics" style="margin-top:10px"></div>
+        <h2 id="mem-title"></h2>
+        <div class="note" id="mem-note"></div>
+        <div id="memview"></div>
+        <h2>GPU work per cycle</h2>
+        <div class="note">Estimated as 2 x 13e9 FLOPs per token processed (decode: one token per running request; prefill: the whole prompt). It ignores the cost of attention itself, so treat it as a rough scale, not a measurement. Teal = decode cycles (scaled to the largest decode cycle); amber = cycles that include a prefill, drawn clipped.</div>
+        <div class="row" id="flops"></div>
+        <svg id="spark" viewBox="0 0 680 60" width="100%" role="img" aria-label="TFLOPs per cycle, last 80 cycles"></svg>
+        <div class="insight" id="insight"></div>
+        <h2>Event log</h2>
+        <div class="log" id="log" aria-live="polite"></div>
+      </div>
+      <div class="side">
+        <h2 style="margin-top:0" id="tbl-title"></h2>
+        <div id="tables"></div>
+      </div>
+    </div>
+  </div>
+
+  <p class="note" style="margin-top:14px">
+    KV bytes per token = 2 (K and V) &times; 40 layers &times; 5120 hidden &times; 2 bytes (fp16) = 819,200 bytes, about 800 KiB. "GiB" means 2<sup>30</sup> bytes.
+    One cycle is one decode step of the whole batch, not a unit of time: a cycle with more requests does more work. Prefill of a newly admitted request takes the cycle in which it is admitted. Requests are served first-come-first-served and a request that does not fit blocks the ones behind it.
+    Paged mode: blocks are allocated on demand; when none is free, the most recently arrived running request is swapped to CPU memory as a whole (all-or-nothing) and returns, oldest first, when free blocks cover its blocks plus one spare block per running request (that spare-block rule is this simulator's own addition, to avoid swapping a request in and straight out again).
+    Contiguous mode: each request gets one slab of the maximum length, so the number of slabs that fit is the memory divided by the slab size, and nothing is swapped.
+    This is a teaching model, not vLLM: no prefix caching, no recomputation, no copy-on-write, no real timings.
+  </p>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+const LAYERS=40,HIDDEN=5120,BYTES=2,TOK=2*LAYERS*HIDDEN*BYTES,MIB=1048576,GIB=MIB*1024;
+const FPT=2*13e9;
+const COLORS=['#2dd4bf','#ff9b80','#a78bfa','#fbbf24','#60a5fa','#f472b6','#4ade80','#fb923c'];
+const fmtBytes=b=>b>=GIB?(b/GIB).toFixed(2)+' GiB':(b/MIB).toFixed(1)+' MiB';
+const pct=x=>(x*100).toFixed(1)+'%';
+const metric=(l,v,c)=>`<div class="m ${c||''}"><span>${l}</span><b>${v}</b></div>`;
+const clampI=(x,lo,hi)=>Math.max(lo,Math.min(hi,Math.floor(+x)||lo));
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+
+const S={seed:12345,timer:null,reqs:[],gpu:[],n:0,B:16,mode:'paged',cyc:0,log:[],hist:[],flopsTot:0,lastFlops:0,swaps:0,swapBytes:0,wsum:0,wcnt:0,wnow:null,written:new Set(),gset:new Set(),done:false,p:null,slabs:0,eff:0,used:0};
+function params(){return {N:clampI($('n').value,4,8),P:clampI($('p').value,1,100000),G:clampI($('g').value,1,100000),V:Math.max(0,Math.min(90,+$('v').value||0))/100,maxLen:clampI($('max').value,2,1e6),mem:Math.max(0.1,Math.min(8,+$('mem').value||0.5))}}
+function log(m,c){S.log.unshift({m:`[cycle ${S.cyc}] `+m,c});if(S.log.length>80)S.log.pop()}
+const freeIdx=()=>S.gpu.indexOf(null);
+const freeCount=()=>S.gpu.filter(x=>x===null).length;
+
+function reset(newSeed){
+  clearInterval(S.timer);S.timer=null;$('start').textContent='Start';
+  if(newSeed)S.seed=(Math.random()*1e9)|0;
+  S.mode=$('mode').value;S.B=+$('bs').value;
+  const p=params();S.p=p;$('n').value=p.N;
+  $('bs').disabled=S.mode!=='paged';$('max').disabled=S.mode!=='contig';
+  const rnd=mulberry32(S.seed),vary=m=>Math.max(1,Math.round(m*(1+p.V*(rnd()*2-1))));
+  S.reqs=[];
+  for(let i=0;i<p.N;i++)S.reqs.push({id:i,name:'R'+(i+1),P:vary(p.P),G:vary(p.G),tokens:0,gen:0,status:'waiting',table:[],sb:0,slab:-1,color:COLORS[i%8],doneAt:null,swaps:0,note:'',hist:[]});
+  S.n=Math.floor(p.mem*GIB/(S.B*TOK));S.gpu=Array(S.n).fill(null);
+  S.eff=Math.max(p.maxLen,...S.reqs.map(r=>r.P+r.G));
+  S.slabs=Math.floor(Math.floor(p.mem*GIB/TOK)/S.eff);S.used=0;
+  S.cyc=0;S.log=[];S.hist=[];S.flopsTot=0;S.lastFlops=0;S.swaps=0;S.swapBytes=0;S.wsum=0;S.wcnt=0;S.wnow=null;S.written=new Set();S.gset=new Set();S.done=false;
+  const sizes=S.reqs.map(r=>`${r.name} ${r.P}+${r.G}`).join(', ');
+  if(S.mode==='paged')log(`Pool: ${p.mem} GiB = ${S.n} blocks of ${S.B} tokens (${S.n*S.B} slots). ${p.N} requests: ${sizes}.`);
+  else{
+    log(`Pool: ${p.mem} GiB = ${Math.floor(p.mem*GIB/TOK)} slots; one slab is ${S.eff} slots (${fmtBytes(S.eff*TOK)}), so ${S.slabs} slab(s) fit. ${p.N} requests: ${sizes}.`);
+    if(S.slabs===0){log('No request can run: a single slab is larger than the whole pool.','swap');S.done=true}
+  }
+  render();
+}
+
+/* ----- paged engine ----- */
+function swapOut(r){const k=r.table.length;r.table.forEach(i=>S.gpu[i]=null);r.sb=k;r.table=[];r.status='swapped';r.swaps++;S.swaps++;S.swapBytes+=k*S.B*TOK;log(`Swap out ${r.name} (latest arrival among running): all ${k} blocks GPU -> CPU.`,'swap')}
+function swapIn(r){const ids=[];for(let i=0;i<r.sb;i++){const x=freeIdx();S.gpu[x]=r.id;ids.push(x)}r.table=ids;S.swapBytes+=r.sb*S.B*TOK;r.status='run';log(`Swap in ${r.name}: ${r.sb} blocks CPU -> GPU (now P${ids.join(',P')}).`,'swap');r.sb=0}
+function fail(r,why){r.table.forEach(i=>S.gpu[i]=null);r.table=[];r.status='failed';r.doneAt=S.cyc;r.note=why;log(`${r.name} aborted: ${why}`,'swap')}
+function genPaged(r){
+  if(r.tokens%S.B===0){
+    let id=freeIdx();
+    while(id<0){
+      const run=S.reqs.filter(x=>x.status==='run');
+      if(run.length===1&&run[0]===r){fail(r,'needs more blocks than the whole pool holds');return false}
+      const victim=run.reduce((a,b)=>b.id>a.id?b:a);
+      swapOut(victim);if(victim===r)return false;
+      id=freeIdx();
+    }
+    S.gpu[id]=r.id;r.table.push(id);
+  }
+  r.tokens++;r.gen++;S.gset.add(r.id);S.written.add(r.table[r.table.length-1]);
+  if(r.gen>=r.G){r.table.forEach(i=>S.gpu[i]=null);r.table=[];r.status='done';r.doneAt=S.cyc;log(`${r.name} finished: ${r.P} prompt + ${r.G} generated tokens.`)}
+  return true;
+}
+function cyclePaged(){
+  let batch=0,prefill=0;
+  for(const r of S.reqs.filter(x=>x.status==='swapped')){
+    const head=S.reqs.filter(x=>x.status==='run').length;
+    if(freeCount()>=r.sb+head)swapIn(r);
+    else{if(!S.reqs.some(x=>x.status==='run')){fail(r,`needs ${r.sb} free blocks but the pool has ${S.n}`);continue}break}
+  }
+  const adm=new Set();
+  if(!S.reqs.some(x=>x.status==='swapped')){
+    for(const r of S.reqs.filter(x=>x.status==='waiting')){
+      const need=Math.ceil(r.P/S.B);
+      if(need>S.n){fail(r,`prompt needs ${need} blocks but the pool has ${S.n}`);continue}
+      if(need>freeCount()){if(!r.blocked){r.blocked=true;log(`${r.name} waits (FCFS): prompt needs ${need} blocks, ${freeCount()} free.`)}break}
+      for(let i=0;i<need;i++){const x=freeIdx();S.gpu[x]=r.id;r.table.push(x);S.written.add(x)}
+      r.tokens=r.P;r.status='run';adm.add(r.id);prefill+=r.P;log(`Admit ${r.name}: prefill ${r.P} tokens -> ${need} blocks.`);
+    }
+  }
+  for(const r0 of S.reqs.filter(x=>x.status==='run'&&!adm.has(x.id))){if(r0.status!=='run')continue;if(genPaged(r0))batch++}
+  const alloc=S.gpu.filter(x=>x!==null).length*S.B;
+  if(alloc>0){const t=S.reqs.filter(x=>x.status==='run').reduce((a,x)=>a+x.tokens,0);S.wnow=(alloc-t)/alloc;S.wsum+=S.wnow;S.wcnt++}else S.wnow=null;
+  return {batch,prefill,adm};
+}
+/* ----- contiguous engine ----- */
+function cycleContig(){
+  let batch=0,prefill=0;const adm=new Set();
+  for(const r of S.reqs.filter(x=>x.status==='waiting')){
+    if(S.used<S.slabs){r.status='run';r.tokens=r.P;r.slab=S.used++;adm.add(r.id);prefill+=r.P;log(`Admit ${r.name}: reserves a ${S.eff}-slot slab (${fmtBytes(S.eff*TOK)}), prefill ${r.P} tokens.`)}
+    else{if(!r.blocked){r.blocked=true;log(`${r.name} waits (FCFS): all ${S.slabs} slab(s) in use.`)}break}
+  }
+  for(const r of S.reqs.filter(x=>x.status==='run'&&!adm.has(x.id))){
+    r.tokens++;r.gen++;S.gset.add(r.id);batch++;
+    if(r.gen>=r.G){r.status='done';r.doneAt=S.cyc;S.used--;log(`${r.name} finished: ${r.P} prompt + ${r.G} generated tokens; slab released.`)}
+  }
+  const run=S.reqs.filter(x=>x.status==='run'),res=run.length*S.eff;
+  if(res>0){const t=run.reduce((a,x)=>a+x.tokens,0);S.wnow=(res-t)/res;S.wsum+=S.wnow;S.wcnt++}else S.wnow=null;
+  return {batch,prefill,adm};
+}
+function advance(){
+  if(S.done)return;
+  S.cyc++;S.written=new Set();S.gset=new Set();
+  const {batch,prefill,adm}=S.mode==='paged'?cyclePaged():cycleContig();
+  for(const r of S.reqs)r.hist.push(adm.has(r.id)?'p':S.gset.has(r.id)?'d':r.status==='swapped'?'s':r.status==='waiting'?'w':r.status==='failed'?'f':'x');
+  const fl=(batch+prefill)*FPT;S.lastFlops=fl;S.flopsTot+=fl;S.hist.push({v:fl/1e12,pre:prefill>0});if(S.hist.length>80)S.hist.shift();
+  if(S.reqs.every(x=>x.status==='done'||x.status==='failed')){S.done=true;log('All requests finished.')}
+}
+function tick(){advance();if(S.done){clearInterval(S.timer);S.timer=null;$('start').textContent='Start'}render()}
+function toggle(){
+  if(S.timer){clearInterval(S.timer);S.timer=null;$('start').textContent='Start';return}
+  if(S.done)reset(false);
+  $('start').textContent='Pause';S.timer=setInterval(tick,1000/(+$('speed').value));
+}
+function runEnd(){clearInterval(S.timer);S.timer=null;$('start').textContent='Start';let g=0;while(!S.done&&g++<100000)advance();render()}
+
+/* ----- render ----- */
+function render(){
+  const R=S.reqs,p=S.p,paged=S.mode==='paged',B=S.B;
+  $('speed-v').textContent=$('speed').value+' cycles per second';
+  const need=Math.ceil(S.eff*TOK/GIB*20)/20,nofit=!paged&&S.slabs===0;
+  $('banner').style.display=nofit?'block':'none';
+  if(nofit)$('banner').innerHTML=`<b>Nothing can run in this setup.</b> One contiguous reservation of ${S.eff} slots needs ${fmtBytes(S.eff*TOK)}, but the reserved KV memory is only ${p.mem} GiB, so Start has nothing to do. <button class="sm" id="fit">Set memory to ${need} GiB</button> or lower the max length, or switch the mode to Paged.`;
+  $('start').textContent=S.timer?'Pause':(S.done&&S.cyc>0?'Run again':'Start');
+  $('mode-title').textContent=paged?'Paged allocation, FCFS':'Contiguous reservation, FCFS';
+  const cnt=st=>R.filter(r=>r.status===st).length;
+  const endCyc=S.done?R.reduce((a,r)=>Math.max(a,r.doneAt||0),0):S.cyc;
+  const wavg=S.wcnt?S.wsum/S.wcnt:null;
+  const ring=(label,val,col)=>{const v=val===null?0:val,c=2*Math.PI*30;return `<div class="ring"><svg viewBox="0 0 76 76"><circle cx="38" cy="38" r="30" fill="none" stroke="#1f3a3b" stroke-width="9"/><circle cx="38" cy="38" r="30" fill="none" stroke="${col}" stroke-width="9" stroke-linecap="round" stroke-dasharray="${c}" stroke-dashoffset="${c*(1-v)}" transform="rotate(-90 38 38)"/></svg><div><b style="color:${col}">${val===null?'n/a':pct(val)}</b><span>${label}</span></div></div>`};
+  const col=paged?'#4ade80':'#ff7a59';
+  $('rings').innerHTML=ring('Waste, now',S.wnow,col)+ring('Waste, run average',wavg,paged?'#2dd4bf':'#ff7a59');
+  const maxc=Math.max(60,...R.map(r=>r.hist.length)),lw=30,cw=(680-lw-4)/maxc,rh=Math.floor(110/R.length);
+  let tl='<defs><pattern id="hx" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="#a8472f"/><rect width="3" height="6" fill="#ff7a59"/></pattern></defs>';
+  R.forEach((r,ri)=>{
+    const y=5+ri*rh;tl+=`<text x="2" y="${y+rh/2+3}" fill="#9db8b4" font-size="10">${r.name}</text>`;
+    let i=0;
+    while(i<r.hist.length){
+      let j=i;while(j<r.hist.length&&r.hist[j]===r.hist[i])j++;
+      const ch=r.hist[i];
+      if(ch!=='x'){const fill=ch==='w'?'#2a3f40':ch==='p'?'#fbbf24':ch==='d'?r.color:ch==='s'?'url(#hx)':'#7a2b2b';
+        tl+=`<rect x="${lw+i*cw}" y="${y}" width="${Math.max(0.6,(j-i)*cw-0.4)}" height="${rh-4}" rx="2" fill="${fill}"><title>${r.name} cycles ${i+1}-${j}: ${ch==='w'?'waiting':ch==='p'?'prefill':ch==='d'?'decoding':ch==='s'?'swapped to CPU':'aborted'}</title></rect>`}
+      i=j;
+    }
+  });
+  if(S.cyc){const x=lw+Math.min(S.cyc,maxc)*cw;tl+=`<line x1="${x}" y1="0" x2="${x}" y2="120" stroke="#fff" stroke-opacity=".5" stroke-dasharray="3 3"/>`}
+  $('tl').innerHTML=tl;
+  if(paged){
+    const used=S.gpu.filter(x=>x!==null).length;
+    $('metrics').innerHTML=metric('Cycle',endCyc)+metric('Running',cnt('run'))+metric('Waiting',cnt('waiting'))+metric('Swapped to CPU',cnt('swapped'))+metric('Finished',cnt('done')+'/'+R.length)+metric('GPU blocks used',used+' / '+S.n)+metric('Swap-outs',S.swaps)+metric('Swap traffic',fmtBytes(S.swapBytes));
+  }else{
+    $('metrics').innerHTML=metric('Cycle',endCyc)+metric('Running',cnt('run'))+metric('Waiting',cnt('waiting'))+metric('Finished',cnt('done')+'/'+R.length)+metric('Slabs in use',S.used+' / '+S.slabs)+metric('Slab size',fmtBytes(S.eff*TOK),S.slabs===0?'hero':'');
+  }
+  if(paged){
+    $('mem-title').textContent='GPU blocks';
+    $('mem-note').textContent=`${S.n} blocks x ${B} tokens = ${S.n*B} slots. Fill level = tokens stored in the block, colour = owning request, white flash = a token was just written here this cycle.`;
+    $('memview').innerHTML='<div class="pool">'+S.gpu.map((o,i)=>{
+      if(o===null)return `<div class="pb" title="P${i} free">P${i}</div>`;
+      const r=R[o],bi=r.table.indexOf(i),fill=Math.max(0,Math.min(B,r.tokens-bi*B)),f=Math.round(100*fill/B);
+      return `<div class="pb on ${S.written.has(i)?'wr':''}" style="background:linear-gradient(to top,${r.color} ${f}%,#16282a ${f}%)" title="P${i}: ${r.name} logical block ${bi}, ${fill}/${B} slots">P${i}</div>`}).join('')+'</div>';
+  }else{
+    $('mem-title').textContent='Reserved slabs';
+    $('mem-note').textContent=`Each running request holds one slab of ${S.eff} slots (${fmtBytes(S.eff*TOK)}). Teal = slots holding real tokens, hatched = reserved but unused.`;
+    if(S.slabs===0){
+      const frac=Math.min(1,(p.mem*GIB)/(S.eff*TOK));
+      $('memview').innerHTML=`<div class="slab"><div class="sb" style="position:relative"><div class="sw"></div><div style="position:absolute;left:0;top:0;bottom:0;width:${(frac*100).toFixed(1)}%;background:#2dd4bf;opacity:.85"></div></div><div class="note">Teal = your whole ${p.mem} GiB pool, hatched = the ${fmtBytes(S.eff*TOK)} one request would have to reserve. Nothing fits.</div></div>`;
+    }else{
+      $('memview').innerHTML=R.filter(r=>r.status==='run').map(r=>`<div class="slab"><div class="note">${r.name}: ${r.tokens} of ${S.eff} slots used</div><div class="sb"><div class="su" style="width:${(100*r.tokens/S.eff).toFixed(2)}%"></div><div class="sw"></div></div></div>`).join('')||'<div class="note">No slab in use right now.</div>';
+    }
+  }
+  $('flops').innerHTML=metric('This cycle',(S.lastFlops/1e12).toFixed(2)+' TFLOPs')+metric('Total so far',(S.flopsTot/1e12).toFixed(1)+' TFLOPs')+metric('Per token (approx.)',(FPT/1e9).toFixed(0)+' GFLOPs');
+  const mx=Math.max(1e-9,...S.hist.filter(e=>!e.pre).map(e=>e.v));
+  $('spark').innerHTML=S.hist.map((e,i)=>{const h=e.pre?58:Math.max(1,Math.min(58,58*e.v/mx));return `<rect x="${i*8.5}" y="${60-h}" width="7" height="${h}" fill="${e.pre?'#fbbf24':'#2dd4bf'}"><title>cycle ${S.cyc-S.hist.length+i+1}: ${e.v.toFixed(2)} TFLOPs${e.pre?' (prefill, bar clipped)':''}</title></rect>`}).join('');
+  $('insight').innerHTML=S.done
+    ? (paged?`Paged: all requests ended by cycle ${endCyc}${S.swaps?` after ${S.swaps} swap-out(s)`:' with no swapping'}; average waste ${wavg===null?'n/a':pct(wavg)}.`
+            :(S.slabs===0?`Contiguous: no request fits. One ${S.eff}-slot reservation needs ${fmtBytes(S.eff*TOK)} and the pool is ${p.mem} GiB.`:`Contiguous: all requests ended by cycle ${endCyc}, at most ${S.slabs} at a time; average waste ${wavg===null?'n/a':pct(wavg)}.`))
+    : `Press Start or Step. ${paged?`The pool holds ${S.n*B} token slots in ${S.n} blocks.`:`The pool holds ${S.slabs} slab(s) of ${S.eff} slots.`} Switch the mode and compare.`;
+  $('tbl-title').textContent=paged?'Block table per request':'Slab per request';
+  $('tables').innerHTML=R.map(r=>{
+    let ents;
+    if(!paged)ents=r.status==='run'?`<span class="ent">slab ${r.slab}: ${r.tokens}/${S.eff} slots used</span>`:'<span class="note">no slab</span>';
+    else if(r.status==='swapped')ents=`<span class="ent">${r.sb} blocks on CPU</span>`;
+    else ents=r.table.map((id,li)=>`<span class="ent">L${li}&rarr;P${id} ${Math.max(0,Math.min(B,r.tokens-li*B))}/${B}</span>`).join('')||'<span class="note">no blocks</span>';
+    return `<div class="rq" data-r="${r.name}"><span class="dot" style="background:${r.color}"></span><b>${r.name}</b><span class="st ${r.status}">${r.status}</span>
+      <div class="note">prompt ${r.P}, to generate ${r.G}: generated ${r.gen}, ${r.tokens} tokens stored${r.swaps?', swapped '+r.swaps+'x':''}${r.note?' ('+r.note+')':''}</div>
+      <div style="display:flex;flex-wrap:wrap;gap:3px;margin-top:4px">${ents}</div></div>`}).join('');
+  $('log').innerHTML=S.log.map(l=>`<div class="${l.c||''}">${l.m}</div>`).join('');
+}
+['mode','n','p','g','v','mem','bs','max'].forEach(id=>$(id).onchange=()=>reset(false));
+$('start').onclick=toggle;$('step').onclick=()=>{if(!S.done){advance();render()}};$('end').onclick=runEnd;
+$('reset').onclick=()=>reset(false);$('seed').onclick=()=>reset(true);
+$('speed').oninput=()=>{$('speed-v').textContent=$('speed').value+' cycles per second';if(S.timer){clearInterval(S.timer);S.timer=setInterval(tick,1000/(+$('speed').value))}};
+document.addEventListener('click',e=>{if(e.target.id==='fit'){$('mem').value=Math.min(8,Math.ceil(S.eff*TOK/GIB*20)/20);reset(false)}});
+document.querySelectorAll('button[data-mem]').forEach(b=>b.onclick=()=>{$('mem').value=b.dataset.mem;reset(false)});
+reset(false);
+</script>
+</body>
+</html>
