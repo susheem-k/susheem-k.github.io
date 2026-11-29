@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Short context playground: FHA vs EoCC vs SAC (illustrative simulation)</title>
+<style>
+:root{--bg:#0f1419;--panel:#171f29;--line:#2c3a4a;--text:#eef3f8;--muted:#a9b8c8;
+  --teal:#2dd4bf;--coral:#ff8279;--amber:#fbbf24;--green:#4ade80}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,Segoe UI,Roboto,sans-serif}
+.wrap{max-width:1100px;margin:0 auto;padding:16px}
+h1{font-size:20px;margin:0 0 4px}h2{font-size:15px;margin:0 0 8px}
+.banner{border:1px solid var(--amber);color:var(--amber);border-radius:8px;padding:7px 10px;margin:10px 0}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px;margin:10px 0;overflow-x:auto}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
+label{display:block;color:var(--muted);font-size:12px}
+input[type=number],select{width:100%;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:5px 7px;font:inherit}
+input[type=range]{width:100%;accent-color:var(--teal)}
+.check{display:flex;gap:7px;align-items:center;color:var(--text);font-size:13px;align-self:end}
+button{background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:7px;padding:6px 12px;font:inherit;cursor:pointer}
+button[aria-pressed=true]{background:var(--teal);color:#06231f;border-color:var(--teal);font-weight:600}
+.tabs{display:flex;gap:6px;flex-wrap:wrap}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{text-align:right;padding:4px 8px;border-bottom:1px solid var(--line)}
+th:first-child,td:first-child{text-align:left}
+th.fha,.fha-t{color:var(--coral)}th.eocc,.eocc-t{color:var(--amber)}th.sac,.sac-t{color:var(--teal)}
+td.hi{background:#22303f}
+svg{width:100%;height:auto;display:block}
+.legend{display:flex;gap:16px;flex-wrap:wrap;color:var(--muted);font-size:12px;margin-top:6px}
+.sw{display:inline-block;width:11px;height:11px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.note{color:var(--muted);font-size:12px;margin:6px 0 0}
+.warn{color:var(--coral);margin:6px 0 0}
+.coins{display:flex;flex-wrap:wrap;gap:3px;margin:10px 0}
+.coin{width:20px;height:20px;border-radius:50%;display:grid;place-items:center;font-size:11px;font-weight:700;color:#06131a;background:var(--green);cursor:pointer;border:2px solid transparent}
+.coin.T{background:var(--amber)}
+.coin.lost{background:#2a3441;color:#6f8096}
+.coin.q{border-color:var(--text);box-shadow:0 0 0 2px var(--coral)}
+.answer{padding:8px 10px;border:1px solid var(--line);border-radius:8px;margin-top:8px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>Short context playground</h1>
+<div>Three ways to manage an agent's context, after Belcak et al., "You don't need long context" (arXiv:2611.05306).</div>
+<div class="banner" id="banner"><b>Illustrative simulation.</b> It counts tokens and cost from a made-up, identical task in every regime. It says nothing about accuracy, and nothing here is a measurement.</div>
+
+<div class="panel">
+  <div class="tabs" role="group" aria-label="View">
+    <button data-view="compare" aria-pressed="true">Compare all</button>
+    <button data-view="fha" aria-pressed="false">FHA</button>
+    <button data-view="eocc" aria-pressed="false">EoCC</button>
+    <button data-view="sac" aria-pressed="false">SAC</button>
+    <button data-view="coins" aria-pressed="false">Coin toss</button>
+  </div>
+</div>
+
+<div id="sim">
+  <div class="panel">
+    <h2>The agent run</h2>
+    <div class="grid">
+      <label>Steps (one action each)<input type="number" id="steps" value="40" min="1" max="400"></label>
+      <label>Model output per step (tokens)<input type="number" id="out" value="500" min="1" step="100"></label>
+      <label>Tool result per step (tokens)<input type="number" id="tool" value="2000" min="0" step="100"></label>
+      <label>System prompt + task (tokens)<input type="number" id="sys" value="3000" min="0" step="500"></label>
+      <label>Compaction summary / state (tokens)<input type="number" id="summary" value="1500" min="1" step="100"></label>
+      <label>EoCC total context limit (tokens)<input type="number" id="limit" value="32000" min="1000" step="1000"></label>
+      <label>EoCC compaction threshold (tokens)<input type="number" id="threshold" value="24000" min="1000" step="1000"></label>
+      <label class="check"><input type="checkbox" id="keep" checked> System + task still cache-hit after a reset</label>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>Prices (USD per 1M tokens)</h2>
+    <div class="tabs" role="group" aria-label="Price model">
+      <button data-price="flat" aria-pressed="true">Flat retail</button>
+      <button data-price="model" aria-pressed="false">Context-discounted (paper's model)</button>
+    </div>
+    <div class="grid" style="margin-top:10px">
+      <label>New input<input type="number" id="pin" value="5" min="0" step="0.5"></label>
+      <label>Cached input<input type="number" id="pcache" value="0.5" min="0" step="0.05"></label>
+      <label>Output<input type="number" id="pout" value="25" min="0" step="1"></label>
+      <label>r (short/long cost ratio): <b id="rval">0.20</b><input type="range" id="r" min="0.05" max="1" step="0.01" value="0.2"></label>
+      <label>Reference window for full price (tokens)<input type="number" id="wmax" value="200000" min="32000" step="1000"></label>
+      <label class="check"><input type="checkbox" id="writes"> Bill new input as cache writes (1.25x)</label>
+    </div>
+    <p class="note" id="pricenote"></p>
+  </div>
+
+  <div class="panel">
+    <h2 id="charttitle"></h2>
+    <svg id="chart" viewBox="0 0 1000 340" role="img" aria-label="Context per step"></svg>
+    <div class="legend" id="legend"></div>
+    <div id="warnings"></div>
+  </div>
+
+  <div class="panel">
+    <h2>Totals for this run</h2>
+    <table id="metrics"></table>
+    <p class="note">Assumes every regime does the same actions with the same sizes. A real agent that forgot something may redo work. A compaction call is billed like any other call; the instruction that asks for it is counted as 200 tokens.</p>
+  </div>
+
+  <div class="panel" id="paperbox">
+    <h2>For contrast: the paper's own token counts (Table 3, Claude Opus 4.5, SWE-bench Verified)</h2>
+    <table id="paper"></table>
+    <p class="note">These totals are measured by the paper. The dollar columns are arithmetic on them; only the second one depends on r.</p>
+  </div>
+</div>
+
+<div id="coins" hidden>
+  <div class="panel">
+    <h2>The coin toss: what a fixed compaction budget must forget</h2>
+    <div class="grid">
+      <label>Number of tosses<input type="number" id="ntoss" value="200" min="1" max="600"></label>
+      <label>Summary budget (tokens)<input type="number" id="budget" value="600" min="0" step="60"></label>
+      <label>Tokens per recorded toss<input type="number" id="perrec" value="12" min="1"></label>
+      <label>Ask about toss number<input type="number" id="query" value="7" min="1"></label>
+    </div>
+    <div class="tabs" style="margin-top:10px">
+      <button id="askctx">Answer from context only</button>
+      <button id="asktool">Look it up in the history file</button>
+      <button id="newtoss">New tosses</button>
+    </div>
+    <div class="coins" id="coingrid"></div>
+    <div class="legend"><span><span class="sw" style="background:var(--green)"></span>heads, still in context</span><span><span class="sw" style="background:var(--amber)"></span>tails, still in context</span><span><span class="sw" style="background:#2a3441"></span>dropped from context (still on disk)</span></div>
+    <div class="answer" id="answer">Pick a toss and ask.</div>
+    <table id="coinstats" style="margin-top:8px"></table>
+    <p class="note">This summary policy keeps the most recent records. Another policy changes which tosses are lost, not whether some are: one fair toss is one bit, and a summary of fixed size can only hold a fixed number of bits. The lookup assumes the harness logs every message and the agent knows how to query it. The paper proposes this in section 3.1 but reports no experiment with it.</p>
+  </div>
+</div>
+</div>
+
+<script>
+"use strict";
+const NUDGE = 200;
+const $ = id => document.getElementById(id);
+
+/* ---------- simulation (pure functions) ---------- */
+function simulate(kind, p){
+  const calls = []; let compactions = 0, stopped = null;
+  const call = (step, type, input, cached, output) =>
+    calls.push({step, type, input, cached: Math.min(cached, input), fresh: input - Math.min(cached, input), output});
+  if (kind === 'sac') {
+    let state = 0;
+    for (let i = 0; i < p.steps; i++) {
+      const inp = p.sys + state;
+      call(i, 'act', inp, i && p.keep ? p.sys : 0, p.out);
+      if (i === p.steps - 1) break;
+      call(i, 'compact', inp + p.out + p.tool + NUDGE, inp, p.summary);
+      state = p.summary; compactions++;
+    }
+  } else {
+    let ctx = p.sys, cached = 0;
+    const cap = kind === 'fha' ? p.wmax : p.limit;
+    for (let i = 0; i < p.steps; i++) {
+      if (ctx + p.out > cap) { stopped = {step: i, why: 'the next action no longer fits in the context limit'}; break; }
+      call(i, 'act', ctx, cached, p.out);
+      cached = ctx; ctx += p.out + p.tool;
+      if (kind === 'eocc' && ctx >= p.threshold && i < p.steps - 1) {
+        if (ctx + NUDGE + p.summary > p.limit) { stopped = {step: i, why: 'no room left below the total limit to write the compaction'}; break; }
+        call(i, 'compact', ctx + NUDGE, cached, p.summary);
+        compactions++;
+        ctx = p.sys + p.summary; cached = p.keep ? p.sys : 0;   // the prefix is rewritten here
+      }
+    }
+  }
+  const sum = k => calls.reduce((a, c) => a + c[k], 0);
+  return {kind, calls, compactions, stopped,
+    peak: calls.reduce((a, c) => Math.max(a, c.input + c.output), 0),
+    fresh: sum('fresh'), cached: sum('cached'), output: sum('output')};
+}
+function factor(limit, wmax, r){
+  const f = 16000, w = Math.min(Math.max(limit, f), wmax);
+  return r + (1 - r) * (w - f) / (wmax - f);
+}
+function cost(run, p, mode){
+  const flat = (run.fresh * p.pin * (p.writes ? 1.25 : 1) + run.cached * p.pcache + run.output * p.pout) / 1e6;
+  if (mode === 'flat' || run.kind === 'fha') return flat;   // FHA is the full-price reference
+  return flat * factor(p.limit, p.wmax, p.r);
+}
+
+/* ---------- UI ---------- */
+const NAMES = {fha: 'FHA', eocc: 'EoCC', sac: 'SAC'};
+const COLORS = {fha: 'var(--coral)', eocc: 'var(--amber)', sac: 'var(--teal)'};
+let view = 'compare', priceMode = 'flat';
+
+function params(){
+  const n = (id, min) => Math.max(min, +$(id).value || 0);
+  return {steps: Math.min(400, Math.round(n('steps', 1))), out: n('out', 1), tool: n('tool', 0), sys: n('sys', 0),
+    summary: n('summary', 1), limit: n('limit', 1000), threshold: n('threshold', 1000), keep: $('keep').checked,
+    pin: n('pin', 0), pcache: n('pcache', 0), pout: n('pout', 0), r: +$('r').value, wmax: n('wmax', 32000), writes: $('writes').checked};
+}
+const fmt = x => Math.round(x).toLocaleString('en-US');
+const usd = x => '$' + x.toFixed(x < 10 ? 3 : 2);
+
+function chart(runs, p){
+  const W = 1000, H = 340, L = 70, R = 12, T = 12, B = 34, parts = [];
+  const single = view !== 'compare';
+  const maxSteps = p.steps;
+  let ymax = single
+    ? Math.max(...runs[view].calls.map(c => c.input + c.output), 1)
+    : Math.max(...Object.values(runs).map(r => r.peak), 1);
+  if (view === 'eocc' || view === 'compare') ymax = Math.max(ymax, p.limit);
+  ymax *= 1.06;
+  const y = v => T + (H - T - B) * (1 - v / ymax);
+  for (let i = 0; i <= 4; i++) {
+    const v = ymax * i / 4;
+    parts.push(`<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="#2c3a4a"/><text x="${L - 8}" y="${y(v) + 4}" fill="#a9b8c8" font-size="12" text-anchor="end">${(v / 1000).toFixed(v < 10000 ? 1 : 0)}K</text>`);
+  }
+  const dashed = (v, label, color) => parts.push(`<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="${color}" stroke-dasharray="5 5"/><text x="${W - R}" y="${y(v) - 4}" fill="${color}" font-size="12" text-anchor="end">${label}</text>`);
+  if (view === 'eocc' || view === 'compare') { dashed(p.threshold, 'threshold', '#a9b8c8'); dashed(p.limit, 'total limit', '#eef3f8'); }
+  if (!single) {
+    const x = i => L + (W - L - R) * (maxSteps === 1 ? 0.5 : i / (maxSteps - 1));
+    for (const k of ['fha', 'eocc', 'sac']) {
+      const per = [];
+      for (const c of runs[k].calls) per[c.step] = Math.max(per[c.step] || 0, c.input + c.output);
+      parts.push(`<polyline class="line-${k}" fill="none" stroke="${COLORS[k]}" stroke-width="2.5" points="${per.map((v, i) => x(i) + ',' + y(v)).join(' ')}"/>`);
+      if (runs[k].stopped) parts.push(`<text x="${x(per.length - 1)}" y="${y(per.at(-1) || 0) - 8}" fill="${COLORS[k]}" font-size="14" text-anchor="middle">✕ stopped</text>`);
+    }
+    parts.push(`<text x="${L}" y="${H - 10}" fill="#a9b8c8" font-size="12">step 1</text><text x="${W - R}" y="${H - 10}" fill="#a9b8c8" font-size="12" text-anchor="end">step ${maxSteps}</text>`);
+    $('legend').innerHTML = ['fha', 'eocc', 'sac'].map(k => `<span><span class="sw" style="background:${COLORS[k]}"></span>${NAMES[k]}: largest context in each step</span>`).join('');
+    $('charttitle').textContent = 'Context size per step';
+  } else {
+    const calls = runs[view].calls, bw = (W - L - R) / Math.max(calls.length, 1);
+    calls.forEach((c, i) => {
+      let base = 0;
+      for (const [k, color] of [['cached', 'var(--green)'], ['fresh', 'var(--coral)'], ['output', 'var(--amber)']]) {
+        if (!c[k]) continue;
+        parts.push(`<rect class="bar-${k}" x="${L + i * bw}" y="${y(base + c[k])}" width="${Math.max(bw * 0.82, 0.8)}" height="${y(base) - y(base + c[k])}" fill="${color}"><title>call ${i + 1} (${c.type}): ${fmt(c[k])} ${k}</title></rect>`);
+        base += c[k];
+      }
+      if (c.type === 'compact') parts.push(`<circle class="mark" cx="${L + i * bw + bw * 0.41}" cy="${H - B + 8}" r="${Math.min(4, Math.max(bw / 2.4, 1.2))}" fill="var(--teal)"/>`);
+    });
+    parts.push(`<text x="${L}" y="${H - 6}" fill="#a9b8c8" font-size="12">call 1</text><text x="${W - R}" y="${H - 6}" fill="#a9b8c8" font-size="12" text-anchor="end">call ${calls.length}</text>`);
+    $('legend').innerHTML = '<span><span class="sw" style="background:var(--green)"></span>input served from prefix cache</span><span><span class="sw" style="background:var(--coral)"></span>new (uncached) input</span><span><span class="sw" style="background:var(--amber)"></span>output</span><span><span class="sw" style="background:var(--teal);border-radius:50%"></span>' + (view === 'sac' ? 'state-update call' : 'compaction call') + '</span>';
+    $('charttitle').textContent = NAMES[view] + ': tokens in every model call';
+  }
+  $('chart').innerHTML = parts.join('');
+}
+
+function metrics(runs, p){
+  const ks = ['fha', 'eocc', 'sac'];
+  const base = cost(runs.fha, p, priceMode);
+  const row = (label, f) => `<tr><td>${label}</td>${ks.map(k => `<td data-k="${k}" class="${view === k ? 'hi' : ''}">${f(runs[k], k)}</td>`).join('')}</tr>`;
+  const comparable = r => !r.stopped && !runs.fha.stopped;
+  $('metrics').innerHTML = `<tr><th></th>${ks.map(k => `<th class="${k}">${NAMES[k]}</th>`).join('')}</tr>` +
+    row('Model calls', r => fmt(r.calls.length)) +
+    row('Compactions / state updates', r => fmt(r.compactions)) +
+    row('Peak context (input + output)', r => fmt(r.peak)) +
+    row('Total new input', r => fmt(r.fresh)) +
+    row('Total cached input', r => fmt(r.cached)) +
+    row('Total output', r => fmt(r.output)) +
+    row(priceMode === 'flat' ? 'Cost, flat retail' : 'Cost, context-discounted', r => usd(cost(r, p, priceMode))) +
+    row('FHA cost ÷ this cost (above 1 = cheaper)', r => comparable(r) ? (base / cost(r, p, priceMode)).toFixed(2) + 'x' : 'n/a (a run stopped)') +
+    row('Finished all steps?', r => r.stopped ? 'no, at step ' + (r.stopped.step + 1) : 'yes');
+  $('pricenote').textContent = priceMode === 'flat'
+    ? 'Flat: every token costs the same whatever the context limit. This is how the list prices the paper quotes work.'
+    : `Context-discounted: EoCC and SAC prices are multiplied by ${factor(p.limit, p.wmax, p.r).toFixed(3)} (from r and the total limit). FHA stays at full price. This is a modelled price, not one on the list. Applying it to SAC is my extension: the paper reports no SAC cost.`;
+  const w = [];
+  for (const k of ks) if (runs[k].stopped) w.push(`${NAMES[k]} stopped at step ${runs[k].stopped.step + 1}: ${runs[k].stopped.why}. Its totals are partial.`);
+  if (p.sys + p.summary >= p.threshold) w.push('System + task + summary already reaches the threshold, so EoCC compacts after every single step.');
+  if (p.threshold >= p.limit) w.push('The threshold is not below the total limit, so there is no room reserved for writing the compaction.');
+  $('warnings').innerHTML = w.map(t => `<p class="warn">${t}</p>`).join('');
+}
+
+function paperBox(p){
+  const rows = [['Baseline (full history)', 20.0, 420.0, 4.4, 1], ['EoCC 16K / 12K', 28.3, 127.3, 4.3, factor(16000, 200000, p.r)]];
+  const flat = rows.map(r => r[1] * 5 + r[2] * 0.5 + r[3] * 25);
+  const mod = rows.map((r, i) => flat[i] * r[4]);
+  $('paper').innerHTML = '<tr><th></th><th>New input (M)</th><th>Cached (M)</th><th>Output (M)</th><th>Flat list price</th><th>Context-discounted</th></tr>' +
+    rows.map((r, i) => `<tr><td>${r[0]}</td><td>${r[1].toFixed(1)}</td><td>${r[2].toFixed(1)}</td><td>${r[3].toFixed(1)}</td><td>$${flat[i].toFixed(2)}</td><td>$${mod[i].toFixed(2)}</td></tr>`).join('') +
+    `<tr><td>Saving (baseline ÷ EoCC)</td><td></td><td></td><td></td><td id="paperflat">${(flat[0] / flat[1]).toFixed(2)}x</td><td id="papermod">${(mod[0] / mod[1]).toFixed(2)}x</td></tr>`;
+}
+
+function render(){
+  const p = params();
+  $('rval').textContent = p.r.toFixed(2);
+  const runs = {fha: simulate('fha', p), eocc: simulate('eocc', p), sac: simulate('sac', p)};
+  const coins = view === 'coins';
+  $('sim').hidden = coins; $('coins').hidden = !coins;
+  if (!coins) { chart(runs, p); metrics(runs, p); paperBox(p); }
+  window.lastRuns = runs;
+}
+
+/* ---------- coin toss ---------- */
+let seed = 7, tosses = [], asked = null;
+function rng(s){ return () => { s = (s + 0x6D2B79F5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+function coinState(){
+  const n = Math.min(600, Math.max(1, +$('ntoss').value || 1)), per = Math.max(1, +$('perrec').value || 1), budget = Math.max(0, +$('budget').value || 0);
+  const kept = Math.min(n, Math.floor(budget / per)), q = Math.min(n, Math.max(1, +$('query').value || 1));
+  return {n, per, budget, kept, firstKept: n - kept + 1, q};
+}
+function renderCoins(){
+  const s = coinState(), r = rng(seed);
+  tosses = Array.from({length: s.n}, () => r() < 0.5 ? 'H' : 'T');
+  $('coingrid').innerHTML = tosses.map((t, i) => {
+    const lost = i + 1 < s.firstKept;
+    return `<div class="coin ${t} ${lost ? 'lost' : ''} ${i + 1 === s.q ? 'q' : ''}" data-i="${i + 1}" title="toss ${i + 1}">${lost ? '?' : t}</div>`;
+  }).join('');
+  $('coinstats').innerHTML = [
+    ['Tosses made', s.n], ['Records the summary can hold', s.kept], ['Records dropped from context', s.n - s.kept],
+    ['Context used by the summary (tokens)', fmt(s.kept * s.per)], ['History file outside the context (tokens)', fmt(s.n * s.per)],
+    ['Extra context for one lookup (tokens, assumed)', fmt(30 + s.per)]
+  ].map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('');
+  const word = t => t === 'H' ? 'heads' : 'tails';
+  let msg = 'Pick a toss and ask.';
+  if (asked === 'ctx') msg = s.q >= s.firstKept
+    ? `Context only: toss ${s.q} was ${word(tosses[s.q - 1])}. It is still in the summary.`
+    : `Context only: toss ${s.q} is gone. The summary starts at ${s.kept ? 'toss ' + s.firstKept : 'nothing'}, so the best it can do is guess.`;
+  if (asked === 'tool') msg = `Lookup: $ sed -n '${s.q}p' history.log  →  toss ${s.q} was ${word(tosses[s.q - 1])}. Recovered from disk at the price of one more call and about ${30 + s.per} tokens.`;
+  $('answer').textContent = msg;
+}
+
+document.querySelectorAll('[data-view]').forEach(b => b.onclick = () => {
+  view = b.dataset.view;
+  document.querySelectorAll('[data-view]').forEach(x => x.setAttribute('aria-pressed', x === b));
+  render(); if (view === 'coins') renderCoins();
+});
+document.querySelectorAll('[data-price]').forEach(b => b.onclick = () => {
+  priceMode = b.dataset.price;
+  document.querySelectorAll('[data-price]').forEach(x => x.setAttribute('aria-pressed', x === b));
+  render();
+});
+$('sim').addEventListener('input', render);
+$('coins').addEventListener('input', renderCoins);
+$('askctx').onclick = () => { asked = 'ctx'; renderCoins(); };
+$('asktool').onclick = () => { asked = 'tool'; renderCoins(); };
+$('newtoss').onclick = () => { seed++; asked = null; renderCoins(); };
+$('coingrid').onclick = e => { if (e.target.dataset.i) { $('query').value = e.target.dataset.i; renderCoins(); } };
+render(); renderCoins();
+</script>
+</body>
+</html>
