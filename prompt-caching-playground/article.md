@@ -13,7 +13,7 @@ Here is the question I want to answer. An agent has a 10,000-token system prompt
 
 **The playground:** one HTML page, no install, no API key: [prompt-caching-playground](https://susheem-k.github.io/prompt-caching-playground/). You move the cache boundary and watch reads, writes and cost. It is a simulation, with its assumptions listed on the page.
 
-**Where each statement comes from:** "the paper" means Lumer et al. "Docs" means provider or vLLM documentation, which I read on 5 December 2026 and which can change. "The simulation" means my playground. "My notes" means my own margin questions.
+**Where each statement comes from:** "the paper" means Lumer et al. "Docs" means provider or vLLM documentation, which I read on 5 December 2026 and which can change. "The simulation" means my playground. "My notes" means my own margin notes.
 
 **Words used below**
 
@@ -32,13 +32,16 @@ Here is the question I want to answer. An agent has a 10,000-token system prompt
 Picture someone who must read a binder from page one before answering each question. To save time they pencil notes in the margins. A note on page 40 depends on everything on pages 1 to 39.
 
 - Add pages at the **back**, and every old note is still good. Read only the new pages.
-- Change a line on **page 1**, and every note after it is suspect. Start over.
+- Change a line on **page 1**, and every note after it is invalidated. Start over.
 
-The notes are the KV cache. In the models behind these APIs, a token attends only to the tokens before it, which is why appending is harmless and an early edit is not. I wrote about this in [how coding agents reuse KV states across turns](https://dev.to/susheem-k/how-coding-agents-like-cursor-quietly-cut-input-costs-by-reusing-kv-states-across-turns-and-what-49fe).
+The notes are the KV cache. In the models behind these APIs, a token **_attends_** only to the tokens before it, which is why appending is harmless and an early edit is not. I wrote about this in [how coding agents reuse KV states across turns](https://dev.to/susheem-k/how-coding-agents-like-cursor-quietly-cut-input-costs-by-reusing-kv-states-across-turns-and-what-49fe).
 
 ## Prefix matching
 
 The paper states the rule plainly (Figure 5): a hit needs the prefix to match exactly. Matching is not about finding similar text somewhere in the prompt. It starts at the first token and stops at the first difference.
+
+![Paper Figure 5: an exact prefix match is a cache hit; a change at the start is a miss](https://susheem-k.github.io/assets/posts/prompt-caching/paper-fig5-prefix-match.png)
+*Figure 5 from [Lumer et al. (2026)](https://arxiv.org/abs/2601.06007v2), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). A matching prefix is reused; a difference in the first token loses everything. Rendered as an image from the arXiv HTML version; caption is mine.*
 
 ```plaintext
 request 1:  [system prompt][question][tool call 1][result 1]
@@ -71,7 +74,13 @@ Every provider also has a minimum length. The paper's Table 4 lists 1,024 tokens
 | System prompt only | right after the system prompt | cache just the stable part |
 | Exclude tool results | after the system prompt and after each tool result | keep tool results out of the cache |
 
-In my notes I put a **?** next to the last row. If matching is strictly by prefix, the first UUID, the one after the system prompt, already ends what can be reused. The paper's own Figure 9 shows only the system prompt as cached in that mode. The authors say they needed the extra UUIDs because providers handle KV caching differently, and that explicit boundaries behave more predictably.
+If matching is strictly by prefix, the first UUID, the one after the system prompt, already ends what can be reused. The paper's own Figure 9 shows only the system prompt as cached in that mode. The authors say they needed the extra UUIDs because providers handle KV caching differently, and that explicit boundaries behave more predictably.
+
+![Paper Figure 8: system prompt only caching, one UUID after the system prompt](https://susheem-k.github.io/assets/posts/prompt-caching/paper-fig8-system-only.png)
+*Figure 8 from [Lumer et al. (2026)](https://arxiv.org/abs/2601.06007v2), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). System prompt only. Rendered as an image from the arXiv HTML version; caption is mine.*
+
+![Paper Figure 9: exclude tool results caching, UUIDs after the system prompt and each tool result](https://susheem-k.github.io/assets/posts/prompt-caching/paper-fig9-exclude-tool-results.png)
+*Figure 9 from [Lumer et al. (2026)](https://arxiv.org/abs/2601.06007v2), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Exclude tool results. In both, only the system prompt is drawn as cached. Rendered as an image from the arXiv HTML version; caption is mine.*
 
 ## One run, worked by hand
 
@@ -148,6 +157,9 @@ I checked the summary figures against the tables.
 - **Figure 1 and Table 1 disagree on Gemini 2.5 Pro.** Figure 1 shows 52.2% cost and 13.1% TTFT. Table 1 shows 41.4% and 6.1%, and no mode in Table 2 gives the figure's pair. The other three models match. The figure looks the same in v1 and v2 of the paper. I use the tables above.
 - **"Best mode" has no single definition.** For GPT-5.2 and GPT-4o, Table 1 lists the mode with the best TTFT, not the lowest cost.
 - **The 41% floor is a best-mode number.** Across all modes the lowest cost saving is Gemini's 27.8%.
+
+![Paper Figure 1: cost and TTFT reduction for the best cache mode of each model](https://susheem-k.github.io/assets/posts/prompt-caching/paper-fig1-summary.png)
+*Figure 1 from [Lumer et al. (2026)](https://arxiv.org/abs/2601.06007v2), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Compare the Gemini 2.5 Pro bars with Table 1. The authors' image, unchanged; caption is mine.*
 
 So a figure like "13-31% faster" needs its model and mode attached.
 

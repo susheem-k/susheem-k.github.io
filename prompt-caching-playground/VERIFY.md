@@ -18,6 +18,11 @@ Paper: arXiv:2601.06007v2 (PDF text and HTML). Provider docs read 5 December 202
 | ablation: 89 / 88 / 54%, 10-18% regression, 10-45% | sections 6.1-6.3 |
 | what breaks a cache, TTL 5 min to 24 h | sections 5.1-5.3 |
 
+## Figures copied from the paper
+
+Lumer et al., arXiv:2601.06007v2, licensed CC BY 4.0 (stated on the abs and HTML pages, checked 5 December 2026).
+`paper-fig1-summary.png` is the arXiv HTML file `figures/summary_bar_chart.png`, unchanged. `paper-fig5-*`, `paper-fig8-*` and `paper-fig9-*` are the inline drawings from the HTML version, rendered to PNG without their original captions.
+
 ## Inconsistencies found
 
 1. TTFT floor: 13% (abstract, 1, 7) against 6% (4.1). Table 1 gives 6.1% for Gemini.
