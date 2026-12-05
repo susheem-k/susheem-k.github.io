@@ -1,0 +1,30 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Cover image source (render at 1000x420, scale 2)</title>
+<style>
+html,body{margin:0;background:#0b1215}
+body{width:1000px;height:420px;overflow:hidden;position:relative;color:#eef3f8;font-family:"Segoe UI",system-ui,sans-serif}
+div{position:absolute;white-space:nowrap}
+.kicker{left:44px;top:46px;font-size:15px;font-weight:600;letter-spacing:3px;color:#2dd4bf}
+h1{position:absolute;left:44px;top:76px;margin:0;font-size:52px;line-height:1.12;letter-spacing:-1px}
+h1 b{color:#fbbf24}
+.sub{left:44px;top:282px;font-size:21px;color:#ff8279}
+.foot{left:44px;top:334px;font-size:16px;color:#a9b8c8;line-height:1.7}
+.foot span{color:#eef3f8;font-weight:600}
+svg{position:absolute;left:590px;top:62px}
+text{font-family:"Segoe UI",system-ui,sans-serif}
+</style>
+<div class="kicker">ARTICLE AND PAPER SHELF · PAPER READ 3</div>
+<h1>Are you caching<br>things nobody<br><b>will read?</b></h1>
+<div class="sub">My notes on prompt caching for long-running agents</div>
+<div class="foot">Notes on Lumer et al., "Don't Break the Cache", arXiv:2601.06007<br><span>With a playground: move the cache boundary</span></div>
+<svg width="370" height="215" viewBox="0 0 370 215">
+  <rect x="0.5" y="0.5" width="369" height="214" rx="10" fill="#0f1a1e" stroke="#24393d"/>
+  <text x="16" y="27" fill="#eef3f8" font-size="14" font-weight="600">One request, front to back</text>
+  <text x="354" y="27" fill="#a9b8c8" font-size="11" text-anchor="end">illustration</text>
+  <g font-size="11" fill="#a9b8c8"><text x="16" y="55">stable prefix, then growing history</text><text x="16" y="129">a timestamp on line one</text></g>
+  <g><rect x="16" y="64" width="190" height="34" fill="#4ade80"/><rect x="208" y="64" width="90" height="34" fill="#4ade80"/><rect x="300" y="64" width="54" height="34" fill="#fbbf24"/></g>
+  <rect x="16" y="138" width="338" height="34" fill="#ff8279"/>
+  <path d="M10 180h14l-7-14z" fill="#fff"/>
+  <g font-size="11" fill="#a9b8c8"><rect x="16" y="190" width="10" height="10" fill="#4ade80"/><text x="31" y="199">read</text><rect x="76" y="190" width="10" height="10" fill="#fbbf24"/><text x="91" y="199">written</text><rect x="152" y="190" width="10" height="10" fill="#ff8279"/><text x="167" y="199">computed again</text></g>
+</svg>

@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prompt cache boundary playground (simulation)</title>
+<style>
+:root{--bg:#0f1419;--panel:#171f29;--line:#2c3a4a;--text:#eef3f8;--muted:#a9b8c8;
+  --teal:#2dd4bf;--coral:#ff8279;--amber:#fbbf24;--green:#4ade80}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,Segoe UI,Roboto,sans-serif}
+.wrap{max-width:1100px;margin:0 auto;padding:16px}
+h1{font-size:20px;margin:0 0 4px}h2{font-size:15px;margin:0 0 8px}
+a{color:var(--teal)}
+.banner{border:1px solid var(--amber);color:var(--amber);border-radius:8px;padding:7px 10px;margin:10px 0}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px;margin:10px 0;overflow-x:auto}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+label{display:block;color:var(--muted);font-size:12px}
+input[type=number],select{width:100%;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:5px 7px;font:inherit}
+input[type=range]{width:100%;accent-color:var(--teal)}
+.check{display:flex;gap:7px;align-items:center;color:var(--text);font-size:13px;align-self:end}
+button{background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:7px;padding:6px 12px;font:inherit;cursor:pointer}
+button[aria-pressed=true]{background:var(--teal);color:#06231f;border-color:var(--teal);font-weight:600}
+.tabs{display:flex;gap:6px;flex-wrap:wrap}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.tile{border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+.tile b{display:block;font-size:20px;font-variant-numeric:tabular-nums}
+.tile span{color:var(--muted);font-size:12px}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{text-align:right;padding:4px 8px;border-bottom:1px solid var(--line)}
+th:first-child,td:first-child{text-align:left}
+tr.req{cursor:pointer}tr.req.sel{background:#22303f}
+svg{width:100%;height:auto;display:block}
+#strip{touch-action:none;cursor:ew-resize}
+.legend{display:flex;gap:16px;flex-wrap:wrap;color:var(--muted);font-size:12px;margin-top:6px}
+.sw{display:inline-block;width:11px;height:11px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.note{color:var(--muted);font-size:12px;margin:6px 0 0}
+.warn{color:var(--coral);margin:6px 0 0;min-height:1.45em}
+li{margin:3px 0}
+</style>
+</head>
+<body>
+<main class="wrap">
+<h1>Prompt cache boundary playground</h1>
+<div>Move the cache boundary and the changing value through an agent's prompt, and watch reads, writes and cost. A companion to my notes on Lumer et al., <a href="https://arxiv.org/abs/2601.06007">"Don't Break the Cache"</a> (arXiv:2601.06007v2).</div>
+<div class="banner"><b>This is a simulation.</b> It counts made-up tokens under the assumptions listed at the bottom. It calls no API, measures no latency, and does not reproduce the paper's results.</div>
+
+<section class="panel">
+  <h2>1. Pick one of the paper's four cache modes, or move things yourself</h2>
+  <div class="tabs" role="group" aria-label="Cache mode">
+    <button type="button" data-mode="none" aria-pressed="false">No cache</button>
+    <button type="button" data-mode="full" aria-pressed="false">Full context</button>
+    <button type="button" data-mode="system" aria-pressed="true">System prompt only</button>
+    <button type="button" data-mode="exclude" aria-pressed="false">Exclude tool results</button>
+  </div>
+  <p class="note" id="modeNote" aria-live="polite"></p>
+  <div class="grid" style="margin-top:10px">
+    <div><label for="btype">Cache boundary</label>
+      <select id="btype"><option value="none">None (nothing cached)</option><option value="fixed">Stays at a fixed place</option><option value="follow">Follows the end of the conversation</option></select></div>
+    <div><label for="bindex" id="bindexL">Fixed place</label><input type="range" id="bindex" min="1" max="22" value="1"></div>
+    <div><label for="bback" id="bbackL">Segments left outside, at the end</label><input type="range" id="bback" min="0" max="6" value="0"></div>
+    <label class="check"><input type="checkbox" id="sysOn" checked> A changing value (UUID, timestamp) in the system prompt</label>
+    <div><label for="sysAt" id="sysAtL">Where in the system prompt</label><input type="range" id="sysAt" min="0" max="100" step="5" value="100"></div>
+    <label class="check"><input type="checkbox" id="resOn"> A changing value after every tool result</label>
+  </div>
+</section>
+
+<section class="panel">
+  <h2>2. One request, front to back</h2>
+  <div><label for="sel" id="selL">Request</label><input type="range" id="sel" min="1" max="11" value="3"></div>
+  <svg id="strip" viewBox="0 0 1000 112" role="img" aria-label="The selected request as a strip of tokens. Drag to move the cache boundary."></svg>
+  <div class="legend">
+    <span><i class="sw" style="background:var(--green)"></i>read from cache</span>
+    <span><i class="sw" style="background:var(--amber)"></i>written to cache</span>
+    <span><i class="sw" style="background:var(--coral)"></i>plain input (computed, not stored)</span>
+    <span><i class="sw" style="background:var(--teal)"></i>▼ cache boundary</span>
+    <span><i class="sw" style="background:#fff"></i>▲ changing value</span>
+  </div>
+  <p class="note">Drag along the strip to put the boundary at the end of a segment. S = tools + system prompt, Q = question, C = assistant message with tool call, R = tool result.</p>
+  <p class="warn" id="warn" aria-live="polite"></p>
+</section>
+
+<section class="panel">
+  <h2>3. Whole run: input cost only</h2>
+  <div class="tiles" aria-live="polite">
+    <div class="tile"><span>read from cache</span><b id="tRead"></b></div>
+    <div class="tile"><span>written to cache</span><b id="tWrite"></b></div>
+    <div class="tile"><span>plain input</span><b id="tPlain"></b></div>
+    <div class="tile"><span>input cost</span><b id="tCost"></b></div>
+    <div class="tile"><span>same tokens, no caching</span><b id="tBase"></b></div>
+    <div class="tile"><span>saving (negative = costs more)</span><b id="tSave"></b></div>
+  </div>
+  <p class="note">The four modes with your current sizes, prices, sessions and machines:</p>
+  <table id="modes"><thead><tr><th>Mode</th><th>Read</th><th>Written</th><th>Plain</th><th>Cost</th><th>Saving</th></tr></thead><tbody></tbody></table>
+</section>
+
+<section class="panel">
+  <h2>4. The task, the prices, and where requests go</h2>
+  <div class="grid">
+    <div><label for="S">Tools + system prompt (tokens)</label><input type="number" id="S" min="0" max="200000" step="500" value="10000"></div>
+    <div><label for="Q">Question (tokens)</label><input type="number" id="Q" min="0" max="50000" step="100" value="200"></div>
+    <div><label for="A">Assistant message + tool call (tokens)</label><input type="number" id="A" min="0" max="50000" step="100" value="300"></div>
+    <div><label for="R">Tool result (tokens)</label><input type="number" id="R" min="0" max="100000" step="100" value="2000"></div>
+    <div><label for="calls">Tool calls per session</label><input type="number" id="calls" min="0" max="50" value="10"></div>
+    <div><label for="sessions">Sessions sharing the system prompt</label><input type="number" id="sessions" min="1" max="40" value="1"></div>
+    <div><label for="machines">Machines, each with its own cache</label><input type="number" id="machines" min="1" max="16" value="1"></div>
+    <div><label for="routing">Routing</label><select id="routing"><option value="sticky">Same prefix goes to the same machine</option><option value="rr">Round robin</option></select></div>
+    <div><label for="price">Price preset (USD per 1M tokens)</label><select id="price"></select></div>
+    <div><label for="pIn">Plain input</label><input type="number" id="pIn" min="0" step="0.01"></div>
+    <div><label for="pRead">Cache read</label><input type="number" id="pRead" min="0" step="0.005"></div>
+    <div><label for="pWrite">Cache write</label><input type="number" id="pWrite" min="0" step="0.01"></div>
+    <div><label for="min">Minimum cacheable prefix (tokens)</label><input type="number" id="min" min="0" step="128"></div>
+  </div>
+  <p class="note" id="priceNote"></p>
+</section>
+
+<section class="panel">
+  <h2>5. Requests</h2>
+  <table id="reqs"><thead><tr><th>Request</th><th>Machine</th><th>Length</th><th>Read</th><th>Written</th><th>Plain</th><th>Cost</th></tr></thead><tbody></tbody></table>
+  <p class="note">Click a row to show it in the strip. With several sessions, the table lists all of them in order.</p>
+</section>
+
+<section class="panel">
+  <h2>Assumptions</h2>
+  <ul>
+    <li><b>One explicit cache breakpoint per request.</b> A write stores the prefix up to the boundary. A later request reads the longest stored prefix that matches it exactly, at or before its own boundary. Real providers differ: some cache automatically, some allow several breakpoints, and some look back only a limited number of blocks.</li>
+    <li>Matching is exact to the token. Real caches match in blocks or increments.</li>
+    <li>A "changing value" is different on every request, takes zero tokens, and makes everything after it impossible to reuse. A write that reaches past it is still charged.</li>
+    <li>A write covers the tokens between what was read and the boundary, at the write price. Everything else not read is plain input.</li>
+    <li>Entries never expire or get evicted. Requests run one after another, so a write is ready for the next request.</li>
+    <li>Sessions share only the tools and system prompt. Each has its own history, and all use the same sizes.</li>
+    <li>"Same prefix goes to the same machine" always succeeds, with no overflow. Round robin sends requests to machines in turn.</li>
+    <li>Cost counts input only. Output tokens and storage fees (the paper lists one for Google) are left out. Prices apply the same mechanics to every preset.</li>
+  </ul>
+</section>
+</main>
+
+<script>
+/*SIM-START*/
+function segments(c, i) {
+  const out = [{k: "S", n: c.S}, {k: "Q", n: c.Q}];
+  for (let j = 1; j <= i; j++) out.push({k: "C" + j, n: c.A}, {k: "R" + j, n: c.R});
+  return out;
+}
+const sum = s => s.reduce((a, x) => a + x.n, 0);
+
+// Offset of the first changing value in request i: nothing past it can ever be reused.
+function stableLength(c, i, len) {
+  if (c.sysOn) return Math.round(c.S * c.sysAt / 100);
+  if (c.resOn && i >= 1) return c.S + c.Q + c.A + c.R;
+  return len;
+}
+function boundary(c, segs) {
+  if (c.btype === "none") return 0;
+  const k = c.btype === "fixed" ? Math.min(c.bindex, segs.length) : Math.max(segs.length - c.bback, 0);
+  return sum(segs.slice(0, k));
+}
+function simulate(c) {
+  const caches = Array.from({length: c.machines}, () => []);
+  const rows = [];
+  const t = {read: 0, write: 0, plain: 0, cost: 0, base: 0};
+  let count = 0;
+  for (let s = 0; s < c.sessions; s++) {
+    for (let i = 0; i <= c.calls; i++) {
+      const segs = segments(c, i), len = sum(segs);
+      const U = stableLength(c, i, len), W = boundary(c, segs);
+      const m = c.routing === "rr" ? count % c.machines : 0;
+      count++;
+      let read = 0, write = 0;
+      if (W > 0 && W >= c.min) {
+        for (const e of caches[m]) {
+          if ((e.owner === null || e.owner === s) && e.at <= Math.min(U, W) && e.at > read) read = e.at;
+        }
+        write = W - read;
+        if (write > 0 && W <= U) caches[m].push({at: W, owner: W <= c.S ? null : s});
+      }
+      const plain = len - read - write;
+      const cost = (plain * c.pIn + read * c.pRead + write * c.pWrite) / 1e6;
+      rows.push({session: s, i, machine: m, len, U, W, read, write, plain, cost, segs});
+      t.read += read; t.write += write; t.plain += plain; t.cost += cost; t.base += len * c.pIn / 1e6;
+    }
+  }
+  t.save = t.base > 0 ? 1 - t.cost / t.base : 0;
+  return {rows, totals: t};
+}
+const MODES = {
+  none:    {name: "No cache",             set: {btype: "none",   bindex: 1, bback: 0, sysOn: true,  sysAt: 0,   resOn: false},
+    note: "The paper's baseline: a UUID at the start of the system prompt. Here the boundary is also switched off, so nothing is read or written."},
+  full:    {name: "Full context",         set: {btype: "follow", bindex: 1, bback: 0, sysOn: false, sysAt: 100, resOn: false},
+    note: "No UUIDs. The boundary follows the end of the conversation, so the whole history is cached."},
+  system:  {name: "System prompt only",   set: {btype: "fixed",  bindex: 1, bback: 0, sysOn: true,  sysAt: 100, resOn: false},
+    note: "A UUID right after the system prompt, and the boundary just before it."},
+  exclude: {name: "Exclude tool results", set: {btype: "fixed",  bindex: 1, bback: 0, sysOn: true,  sysAt: 100, resOn: true},
+    note: "UUIDs after the system prompt and after each tool result. Under exact prefix matching the first UUID already ends the reusable prefix, so this simulation gives the same numbers as System prompt only (the paper's Figure 9 also shows only the system prompt as cached). The paper measured different numbers for the two; this model cannot explain that."}
+};
+const PRICES = [
+  {name: "Claude Sonnet 4.5 (paper, Jan 2026)", pIn: 3, pRead: 0.30, pWrite: 3.75, min: 1024, note: "Paper, Tables 3 and 4."},
+  {name: "GPT-5.2 (paper, Jan 2026)", pIn: 1.75, pRead: 0.175, pWrite: 1.75, min: 1024, note: "Paper, Tables 3 and 4. No write price listed, so a write costs the same as plain input."},
+  {name: "GPT-4o (paper, Jan 2026)", pIn: 2.5, pRead: 1.25, pWrite: 2.5, min: 1024, note: "Paper, Tables 3 and 4. No write price listed, so a write costs the same as plain input."},
+  {name: "Gemini 2.5 Pro up to 200K (paper, Jan 2026)", pIn: 1.25, pRead: 0.125, pWrite: 1.25, min: 4096, note: "Paper, Tables 3 and 4. The $4.50 per 1M tokens per hour storage fee is not simulated."},
+  {name: "Claude Sonnet 5.5 (docs, 5 Dec 2026)", pIn: 2, pRead: 0.10, pWrite: 2.50, min: 512, note: "Anthropic pricing and prompt caching docs, read 5 Dec 2026. 5-minute write price."},
+  {name: "GPT-6.2 Sol (docs, 5 Dec 2026)", pIn: 2, pRead: 0.10, pWrite: 2.50, min: 1024, note: "OpenAI pricing and prompt caching docs, read 5 Dec 2026. 30-minute write price."}
+];
+/*SIM-END*/
+
+const $ = id => document.getElementById(id);
+const fmt = n => Math.round(n).toLocaleString("en-US");
+const usd = n => "$" + n.toFixed(4);
+const pct = n => (n * 100).toFixed(1) + "%";
+const NUM = ["S", "Q", "A", "R", "calls", "sessions", "machines", "pIn", "pRead", "pWrite", "min", "bindex", "bback", "sysAt"];
+let selected = 2, mode = "system";
+
+function config() {
+  const c = {btype: $("btype").value, routing: $("routing").value, sysOn: $("sysOn").checked, resOn: $("resOn").checked};
+  for (const id of NUM) {
+    const el = $(id), v = Number(el.value) || 0;
+    const lo = el.min === "" ? 0 : Number(el.min), hi = el.max === "" ? Infinity : Number(el.max);
+    c[id] = Math.min(hi, Math.max(lo, v));
+  }
+  for (const id of ["calls", "sessions", "machines"]) c[id] = Math.floor(c[id]);
+  return c;
+}
+function applyMode(key) {
+  mode = key;
+  const s = MODES[key].set;
+  for (const id of ["btype", "bindex", "bback", "sysAt"]) $(id).value = s[id];
+  $("sysOn").checked = s.sysOn; $("resOn").checked = s.resOn;
+  render();
+}
+function segName(k) { return k === "S" ? "after the system prompt" : k === "Q" ? "after the question" : "after " + (k[0] === "C" ? "tool call " : "tool result ") + k.slice(1); }
+
+function drawStrip(c, row) {
+  const X = n => row.len ? 10 + 980 * n / row.len : 10;
+  let at = 0, g = "";
+  const paint = (a, b, color) => { if (b > a) g += `<rect x="${X(a)}" y="30" width="${X(b) - X(a)}" height="44" fill="${color}"/>`; };
+  paint(0, row.read, "var(--green)");
+  paint(row.read, row.read + row.write, "var(--amber)");
+  paint(row.read + row.write, row.len, "var(--coral)");
+  for (const s of row.segs) {
+    const x = X(at), w = X(at + s.n) - x;
+    g += `<line x1="${x + w}" y1="30" x2="${x + w}" y2="74" stroke="var(--bg)" stroke-width="2"/>`;
+    if (w > 16) g += `<text x="${x + w / 2}" y="57" text-anchor="middle" font-size="12" fill="#06131a">${s.k}</text>`;
+    at += s.n;
+  }
+  if (c.btype !== "none") {
+    const x = X(row.W);
+    g += `<path d="M${x - 8} 8h16l-8 16z" fill="var(--teal)"/><line x1="${x}" y1="22" x2="${x}" y2="80" stroke="var(--teal)" stroke-width="3"/>`;
+  }
+  const marks = [];
+  if (c.sysOn) marks.push(Math.round(c.S * c.sysAt / 100));
+  if (c.resOn) { let p = 0; for (const s of row.segs) { p += s.n; if (s.k[0] === "R") marks.push(p); } }
+  for (const m of marks) g += `<path d="M${X(m) - 7} 96h14l-7-16z" fill="#fff"/>`;
+  g += `<text x="10" y="110" font-size="11" fill="var(--muted)">0</text><text x="990" y="110" text-anchor="end" font-size="11" fill="var(--muted)">${fmt(row.len)} tokens</text>`;
+  $("strip").innerHTML = g;
+}
+
+function render() {
+  const c = config();
+  const longest = 2 + 2 * c.calls;
+  $("bindex").max = longest; if (Number($("bindex").value) > longest) $("bindex").value = longest;
+  c.bindex = Math.min(c.bindex, longest);
+  const {rows, totals} = simulate(c);
+  $("sel").max = rows.length;
+  selected = Math.min(selected, rows.length - 1);
+  $("sel").value = selected + 1;
+  const row = rows[selected];
+
+  $("selL").textContent = `Request ${selected + 1} of ${rows.length} (session ${row.session + 1}, after ${row.i} tool calls, machine ${row.machine + 1})`;
+  $("bindexL").textContent = "Fixed place: " + segName(segments(c, c.calls)[c.bindex - 1].k);
+  $("bbackL").textContent = "Segments left outside, at the end: " + c.bback;
+  $("sysAtL").textContent = `Where in the system prompt: ${c.sysAt}% of the way through`;
+  $("bindex").disabled = c.btype !== "fixed";
+  $("bback").disabled = c.btype !== "follow";
+  $("sysAt").disabled = !c.sysOn;
+
+  for (const b of document.querySelectorAll("[data-mode]")) b.setAttribute("aria-pressed", String(b.dataset.mode === mode));
+  $("modeNote").textContent = mode ? MODES[mode].note : "Your own setup.";
+
+  drawStrip(c, row);
+  let warn = "";
+  if (c.btype !== "none" && row.W > 0 && row.W < c.min) warn = `The boundary is at ${fmt(row.W)} tokens, below the ${fmt(c.min)}-token minimum, so nothing is cached.`;
+  else if (row.W > row.U) warn = "The boundary sits past a changing value. This request pays to write a prefix that no later request can match.";
+  $("warn").textContent = warn;
+
+  $("tRead").textContent = fmt(totals.read); $("tWrite").textContent = fmt(totals.write); $("tPlain").textContent = fmt(totals.plain);
+  $("tCost").textContent = usd(totals.cost); $("tBase").textContent = usd(totals.base); $("tSave").textContent = pct(totals.save);
+
+  $("modes").tBodies[0].innerHTML = Object.values(MODES).map(m => {
+    const t = simulate({...c, ...m.set}).totals;
+    return `<tr><td>${m.name}</td><td>${fmt(t.read)}</td><td>${fmt(t.write)}</td><td>${fmt(t.plain)}</td><td>${usd(t.cost)}</td><td>${pct(t.save)}</td></tr>`;
+  }).join("");
+  $("reqs").tBodies[0].innerHTML = rows.map((r, n) =>
+    `<tr class="req${n === selected ? " sel" : ""}" data-n="${n}"><td>${n + 1}</td><td>${r.machine + 1}</td><td>${fmt(r.len)}</td><td>${fmt(r.read)}</td><td>${fmt(r.write)}</td><td>${fmt(r.plain)}</td><td>${usd(r.cost)}</td></tr>`).join("");
+}
+
+function applyPrice() {
+  const p = PRICES[$("price").value];
+  if (!p) { $("priceNote").textContent = "Your own prices."; return; }
+  for (const k of ["pIn", "pRead", "pWrite", "min"]) $(k).value = p[k];
+  $("priceNote").textContent = p.note;
+}
+function dragTo(ev) {
+  const c = config(), row = simulate(c).rows[selected];
+  const box = $("strip").getBoundingClientRect();
+  const want = ((ev.clientX - box.left) / box.width * 1000 - 10) / 980 * row.len;
+  let at = 0, best = 1, gap = Infinity;
+  row.segs.forEach((s, k) => { at += s.n; if (Math.abs(at - want) < gap) { gap = Math.abs(at - want); best = k + 1; } });
+  mode = null;
+  $("btype").value = "fixed"; $("bindex").value = best;
+  render();
+}
+
+$("price").innerHTML = PRICES.map((p, i) => `<option value="${i}">${p.name}</option>`).join("") + '<option value="custom">Custom</option>';
+$("price").addEventListener("change", () => { applyPrice(); render(); });
+for (const id of ["pIn", "pRead", "pWrite", "min"]) $(id).addEventListener("input", () => { $("price").value = "custom"; applyPrice(); render(); });
+for (const id of ["S", "Q", "A", "R", "calls", "sessions", "machines", "routing"]) $(id).addEventListener("input", render);
+for (const id of ["btype", "bindex", "bback", "sysOn", "sysAt", "resOn"]) $(id).addEventListener("input", () => { mode = null; render(); });
+for (const b of document.querySelectorAll("[data-mode]")) b.addEventListener("click", () => applyMode(b.dataset.mode));
+$("sel").addEventListener("input", () => { selected = $("sel").value - 1; render(); });
+$("reqs").addEventListener("click", ev => { const tr = ev.target.closest("tr.req"); if (tr) { selected = Number(tr.dataset.n); render(); } });
+$("strip").addEventListener("pointerdown", ev => { $("strip").setPointerCapture(ev.pointerId); dragTo(ev); });
+$("strip").addEventListener("pointermove", ev => { if ($("strip").hasPointerCapture(ev.pointerId)) dragTo(ev); });
+
+applyPrice();
+applyMode("system");
+</script>
+</body>
+</html>
