@@ -10,7 +10,7 @@ These are my notes from Cim, Topcu and Kandemir (Penn State), ["Termination Lag:
 
 Here is the question I want to answer. **When a coding agent has already written a correct fix, how many more steps does it take, what does it spend them on, and what can they cost it?**
 
-**Where each statement comes from:** "the paper" means Cim et al., v1, which I read on 10 December 2026. "My margin questions" are questions I wrote while reading. Where the paper does not answer one, I say so. I did not run anything myself for this note, and there is no playground this week. I read the text and tables, not the figures.
+**Where each statement comes from:** "the paper" means Cim et al., v1, which I read on 10 December 2026. "My margin questions" are questions I wrote while reading. Where the paper does not answer one, I say so. I did not run anything myself for this note, and there is no playground this week. I read the text, the tables and the three figures I reproduce below.
 
 **Words used below**
 
@@ -76,6 +76,14 @@ The paper defines "context growth" as the relative increase in the model's input
 
 A note on reading it. These are medians, and the median of a difference is not the difference of two medians. For Qwen3-Coder on Verified, S minus TTFCP would be 18, but the table says TL is 16. I use the TL and NTL rows as printed.
 
+![Paper Figure 1: for Qwen3-Coder-30B on SWE-bench Verified, the percentage of tasks with a first patch, a first correct patch and an agent self-termination by step. The shaded gap is labelled 16 steps and "wasted: 35% of each trajectory's steps (median)".](https://susheem-k.github.io/assets/posts/termination-lag/waste_qwen_verified.png)
+
+*Figure 1 from Cim et al. (2026), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Qwen3-Coder-30B on SWE-bench Verified. The blue curve is the share of tasks that already have a correct patch by each step, and the orange curve is the share where the agent has already stopped. The shaded gap is the work after the fix. The image is the authors' own, unchanged, taken from the arXiv HTML version. The caption is mine.*
+
+![Paper Figure 5: the same plot for Laguna-XS.2 on SWE-bench Verified. The gap is labelled 57 steps and "wasted: 60% of each trajectory's steps (median)".](https://susheem-k.github.io/assets/posts/termination-lag/waste_laguna_verified.png)
+
+*Figure 5 from Cim et al. (2026), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The same plot for Laguna-XS.2 on Verified. The image is the authors' own, unchanged. The caption is mine.*
+
 Other settings, from the text: Claude Haiku 5.5 on Verified has a median first-correct step of 9, a median TL of 10 steps and a median NTL of 54%. GPT-6 Luna has a median TL of 6 steps and a median NTL of 36%. With mini-SWE-agent (Qwen3-Coder, Verified) the median TL is 12 steps and the median NTL is 37%. The paper says the same pattern appears for Seed-OSS-36B on Pro, with the details in the appendix figures, which I did not read.
 
 ## Table 2: from the first patch to the first correct patch
@@ -110,7 +118,11 @@ How the paper sorts the steps, by rules over the recorded tools and their argume
 - **Edit the source again:** further changes to the implementation.
 - **Wrap-up:** removing temporary files and submitting the final response.
 
-Verification is the largest kind in every setting (48–63%), exploration is next (15–29%), and further source edits are rare (2–6%), except for Seed-OSS on Pro at 19%. Haiku is not in Tables 2 and 3.
+Verification is the largest kind in every setting (48–63%), exploration is next (15–29%), and further source edits are rare (2–6%), except for Seed-OSS on Pro at 19%. Haiku is not in Tables 2 and 3, but it is in the paper's Figure 9 below.
+
+![Paper Figure 9: stacked bars showing the share of actions after the first correct patch, by kind (verify, explore, edit the source again, wrap-up, think, other), for five settings including Claude Haiku 5.5 on Verified.](https://susheem-k.github.io/assets/posts/termination-lag/postcorrect_actions.png)
+
+*Figure 9 from Cim et al. (2026), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Share of actions after the first correct patch, by kind, in solved runs. The image is the authors' own, unchanged. The caption is mine. It has five settings, including Haiku 5.5 on Verified, where verification is 66%. Two labels differ from Table 3 by a point: this figure shows 28% exploration for Laguna-XS.2 on Multilingual and the table shows 29%. I use the table elsewhere.*
 
 ## When the extra work breaks the fix
 
